@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 const readline = require('readline/promises');
 const { parseArgs } = require('util');
 const safety = require('../lib/safety');
@@ -24,6 +25,7 @@ const USAGE = `Break My App 2
   --slow                 slow network
   --no-video             skip recordings
   --headed               watch the browser
+  --open                 open the report when finished
   --out report           where the report goes`;
 
 class Friendly extends Error {}
@@ -91,6 +93,14 @@ async function login(url, values) {
   }
 }
 
+// Opens the report in the default browser. Failing to do so is not an error.
+function openFile(file) {
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [file]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [file]];
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+  child.on('error', () => console.log(`Open it yourself: ${file}`));
+  child.unref();
+}
+
 async function run(url, values) {
   const keys = values.users ? values.users.split(',').map((s) => s.trim()) : Object.keys(PERSONAS);
   const bad = keys.find((k) => !Object.hasOwn(PERSONAS, k));
@@ -127,9 +137,10 @@ async function run(url, values) {
   const sum = report.summarise(users);
   report.write(out, opts, users, sum);
   console.log('');
-  for (const p of sum.problems) console.log(`  ${p.id}. ${p.type} (${p.count}x): ${p.detail}`);
+  for (const p of sum.problems) console.log(`  ${p.id}. ${p.type} (${p.count}x): ${p.detail}\n     Try: ${report.TIPS[p.type]}`);
   console.log(`\nSurvival score: ${sum.score === null ? 'n/a' : sum.score + '%'}  (${sum.survived} of ${sum.actions} moves caused no trouble)`);
   console.log(`${sum.problems.length} problem(s). Report: ${path.join(out, 'index.html')}`);
+  if (values.open) openFile(path.resolve(out, 'index.html'));
   process.exitCode = sum.problems.length ? 1 : 0;
 }
 
@@ -174,7 +185,7 @@ async function main() {
     'allow-destructive': { type: 'boolean', default: false }, login: { type: 'boolean', default: false },
     phone: { type: 'boolean', default: false }, slow: { type: 'boolean', default: false },
     'no-video': { type: 'boolean', default: false }, headed: { type: 'boolean', default: false },
-    help: { type: 'boolean', short: 'h', default: false },
+    open: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
   } });
   const [first, second] = positionals;
   if (values.help || !first) return console.log(USAGE);

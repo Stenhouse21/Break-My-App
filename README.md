@@ -4,7 +4,7 @@
 
 **It works on your machine. Then people show up.**
 
-Four awkward fake users hammer your web app. You get a survival score, a list of what broke, a video of each user and a command to replay each problem.
+Four awkward fake users hammer your web app. You get a survival score, a list of what broke with a tip for fixing it, a video of each user and a command to replay each problem.
 
 | User | What they do |
 |---|---|
@@ -40,7 +40,7 @@ On Windows PowerShell, type `npm.cmd` and `npx.cmd` instead of `npm` and `npx`.
     --also http://localhost:4000   allow your separate local API
     --phone                 phone-sized screen
     --slow                  slow network
-    --login  --headed  --no-video  --out folder  --allow-destructive
+    --open  --login  --headed  --no-video  --out folder  --allow-destructive
 
 ## What it catches
 JavaScript crashes, console errors, server errors (500+), broken links and missing files (404), and the same POST sent twice within a second.
