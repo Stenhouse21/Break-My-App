@@ -1,37 +1,61 @@
 ![Break My App](logo.png)
 
-# Break My App
+# Break My App 2
 
 **It works on your machine. Then people show up.**
 
-Chaotic fake users hammer your local web app: rapid clicks, junk input, Back and reload at bad moments. You get a report and a video of each user.
+Four awkward fake users hammer your web app. You get a survival score, a list of what broke, a video of each user and a command to replay each problem.
 
-## Try it
+| User | What they do |
+|---|---|
+| The Toddler | taps everything |
+| The Impatient One | clicks six times and hits Enter |
+| The Poet | types far too much |
+| The Wanderer | goes back and reloads |
+
+## Try it (needs Node.js 18.17 or newer)
 
     npm install
     npx playwright install chromium
-    npm run demo                      # terminal 1: a deliberately buggy shop
-    node bin/break-my-app.js http://localhost:3000   # terminal 2
-
-### Windows (PowerShell)
-
-    npm.cmd install
-    npx.cmd playwright install chromium
-    npm.cmd run demo                  # terminal 1
-    node bin/break-my-app.js http://localhost:3000   # terminal 2
-    start report\index.html
+    npm run demo                                     # window 1: a deliberately buggy shop
+    node bin/break-my-app.js http://localhost:3000   # window 2
 
 Then open `report/index.html`.
 
-Options: `--users 3 --actions 40 --seed 1 --out report --headed`
+On Windows PowerShell, type `npm.cmd` and `npx.cmd` instead of `npm` and `npx`.
+
+## Commands
+
+    node bin/break-my-app.js <url>           test an app
+    node bin/break-my-app.js replay 2        repeat the steps behind problem 2
+    node bin/break-my-app.js login <url>     sign in once, then add --login
+    node bin/break-my-app.js verify <url>    prove you own an online site
+
+## Options
+
+    --users toddler,poet    pick personalities
+    --actions 40            moves per user
+    --seed 2                try different choices
+    --avoid "Buy,Send"      leave these alone too
+    --also http://localhost:4000   allow your separate local API
+    --phone                 phone-sized screen
+    --slow                  slow network
+    --login  --headed  --no-video  --out folder  --allow-destructive
 
 ## What it catches
-- JavaScript crashes
-- Server errors (HTTP 500 and above)
-- The same POST sent twice within a second (double charges, duplicate orders)
+JavaScript crashes, console errors, server errors (500+), broken links and missing files (404), and the same POST sent twice within a second.
+
+## Testing an online site
+Only sites you own. Run `verify`, upload the code it gives you to `/break-my-app.txt`, then run as normal. It needs https and goes slowly.
 
 ## Be careful
-- It really clicks buttons, including Delete. Use test data and test payment keys, never a live database.
-- It only accepts localhost URLs, but your local server can still call real services.
-- The same seed repeats the same choices, though timing can change the outcome.
+- Use test accounts, test data and test payment keys. Use a staging copy, not your live site.
+- Delete, Remove, Log out, Unsubscribe and similar are left alone, going by their English names. **A destructive button with another name, or a link that changes data, can still be clicked.**
+- Page loads and data sent to other addresses are blocked. Ordinary downloads of images and scripts are not. Your own server can still call real services.
+- The `.break-my-app` folder holds your saved login. Keep it private.
+- The same seed makes the same choices, though timing can change the outcome.
 - A clean run does not prove your app has no bugs.
+
+## Tests
+
+    npm test

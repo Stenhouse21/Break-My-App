@@ -1,9 +1,9 @@
 {
   "name": "break-my-app",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Unleash chaotic fake users on your local web app",
   "bin": { "break-my-app": "bin/break-my-app.js" },
-  "scripts": { "demo": "node demo/server.js" },
+  "scripts": { "demo": "node demo/server.js", "test": "node --test test/all.test.js" },
   "dependencies": { "playwright": "^1.50.0" },
-  "engines": { "node": ">=18" }
+  "engines": { "node": ">=18.17" }
 }

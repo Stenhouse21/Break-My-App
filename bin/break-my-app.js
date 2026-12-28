@@ -1,157 +1,189 @@
 #!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
+const readline = require('readline/promises');
 const { parseArgs } = require('util');
+const safety = require('../lib/safety');
+const { PERSONAS } = require('../lib/personas');
 
-const USAGE = 'Usage: break-my-app <local-url> [--users 3] [--actions 40] [--seed 1] [--out report] [--headed]';
-const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
-const isLocal = (u) => { try { return LOCAL.has(new URL(u).hostname); } catch { return false; } };
+const USAGE = `Break My App 2
 
-const JUNK = ['', '   ', 'banana banana banana', '🍌🔥💀', "O'Brien", '<b>bold</b>', '-1', '0',
-  '99999999999999999999', 'a'.repeat(2000), 'null', 'undefined', 'test@@example..com', 'مرحبا', '31/02/2026'];
+  break-my-app <url> [options]     send fake users in
+  break-my-app login <url>         sign in once, then add --login to a run
+  break-my-app replay <number>     repeat the steps behind a problem in the last report
+  break-my-app verify <url>        prove you own an online site
 
-// Small seeded random generator, so a run can be repeated.
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+  --users toddler,poet   which personalities (${Object.keys(PERSONAS).join(', ')})
+  --actions 40           moves per user
+  --seed 1               same seed, same choices
+  --avoid "Buy,Send"     extra buttons and links to leave alone
+  --also URL             another local address to allow, such as your API
+  --allow-destructive    also click Delete, Log out and the like
+  --login                start signed in
+  --phone                phone-sized screen
+  --slow                 slow network
+  --no-video             skip recordings
+  --headed               watch the browser
+  --out report           where the report goes`;
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+class Friendly extends Error {}
 
-async function runUser(browser, url, id, opts, findings) {
-  const rand = rng(opts.seed + id);
-  const pick = (a) => a[Math.floor(rand() * a.length)];
-  const context = await browser.newContext({
-    recordVideo: { dir: opts.out, size: { width: 800, height: 600 } },
-    viewport: { width: 800, height: 600 },
-  });
-  const log = [];
-  const report = (type, detail) =>
-    findings.push({ user: id, type, detail: detail.slice(0, 300), steps: log.slice(-6) });
-
-  // Never leave the machine with a page load or a write request.
-  await context.route('**/*', (route) => {
-    const r = route.request();
-    const risky = r.isNavigationRequest() || !['GET', 'HEAD', 'OPTIONS'].includes(r.method());
-    return risky && !isLocal(r.url()) ? route.abort() : route.continue();
-  });
-
-  const page = await context.newPage();
-  context.on('page', (p) => { if (p !== page) p.close().catch(() => {}); });
-  page.on('dialog', (d) => d.dismiss().catch(() => {}));
-  page.on('pageerror', (e) => report('JavaScript crash', e.message));
-  page.on('response', (r) => {
-    if (r.status() >= 500) report('Server error', `${r.status()} ${r.request().method()} ${r.url()}`);
-  });
-  const recent = new Map();
-  page.on('request', (r) => {
-    if (r.method() !== 'POST') return;
-    const key = r.url() + ' ' + (r.postData() || '');
-    if (Date.now() - (recent.get(key) || 0) < 1000) report('Duplicate submit', `Same POST sent twice within 1s: ${r.url()}`);
-    recent.set(key, Date.now());
-  });
-
-  const video = page.video();
-  try {
-    await page.goto(url);
-    for (let i = 0; i < opts.actions; i++) {
-      try {
-        if (!isLocal(page.url())) await page.goto(url);
-        const roll = rand();
-        if (roll < 0.05) { log.push('press Back'); await page.goBack({ timeout: 2000 }); }
-        else if (roll < 0.09) { log.push('reload'); await page.reload({ timeout: 3000 }); }
-        else {
-          const els = await page.locator('input:visible, textarea:visible, select:visible, button:visible, a[href]:visible, [role=button]:visible').all();
-          if (!els.length) { await page.goto(url); continue; }
-          const el = pick(els);
-          const info = await el.evaluate((n) => ({
-            tag: n.tagName, type: n.type || '',
-            label: (n.innerText || n.name || n.id || n.type || n.tagName).trim().slice(0, 30),
-          }), null, { timeout: 500 });
-          const typed = info.tag === 'TEXTAREA' ||
-            (info.tag === 'INPUT' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image'].includes(info.type));
-          if (typed) {
-            const value = pick(JUNK);
-            log.push(`type ${JSON.stringify(value.slice(0, 30))} into ${info.label}`);
-            await el.fill(value, { timeout: 500 });
-            if (rand() < 0.3) { log.push('press Enter'); await el.press('Enter', { timeout: 500 }); }
-          } else if (info.tag === 'SELECT') {
-            const n = await el.locator('option').count();
-            log.push(`choose an option in ${info.label}`);
-            await el.selectOption({ index: Math.floor(rand() * n) }, { timeout: 500 });
-          } else {
-            const clicks = pick([1, 2, 6]);
-            log.push(`click "${info.label}" x${clicks}`);
-            for (let c = 0; c < clicks; c++) await el.click({ timeout: 500, noWaitAfter: true });
-          }
-        }
-        await page.waitForTimeout(100);
-      } catch (e) {
-        log.push('(that did not work, moving on)');
-      }
-    }
-    await page.waitForTimeout(1000);
-  } catch (e) {
-    report('Could not load app', e.message.split('\n')[0]);
-  } finally {
-    await context.close();
+async function launch(headed) {
+  let chromium;
+  try { ({ chromium } = require('playwright')); } catch { throw new Friendly('Playwright is missing. Run: npm install'); }
+  try { return await chromium.launch({ headless: !headed }); } catch (e) {
+    if (/Executable doesn't exist/.test(e.message)) throw new Friendly('The browser is missing. Run: npx playwright install chromium');
+    throw e;
   }
-  return video ? path.basename(await video.path()) : null;
 }
 
-function writeReport(opts, url, groups, videos) {
-  const rows = groups.map((g) => `<section><h2>${esc(g.type)} <small>(${g.count}x)</small></h2>
-<p><code>${esc(g.detail)}</code></p><p>First seen: user ${g.user}. Last steps before it:</p>
-<ol>${g.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></section>`).join('');
-  const films = videos.map((v, i) => v ? `<h3>User ${i + 1}</h3><video controls width="600" src="${esc(v)}"></video>` : '').join('');
-  fs.writeFileSync(path.join(opts.out, 'index.html'), `<!doctype html><meta charset="utf-8">
-<title>Break My App report</title>
-<body style="font:16px system-ui;max-width:720px;margin:40px auto;padding:0 16px">
-<h1>Break My App report</h1><p>${esc(url)}, seed ${opts.seed}, ${groups.length} distinct problem(s)</p>
-${rows || '<p>Nothing broke in this run. That is not proof there are no bugs.</p>'}<h2>Replays</h2>${films}`);
+function extras(values, url) {
+  const also = (values.also || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (also.length && !safety.isLocal(url)) throw new Friendly('--also only works with local apps.');
+  if (!also.every(safety.isLocal)) throw new Friendly('--also needs a local address, such as http://localhost:4000');
+  return { also, extra: (values.avoid || '').split(',').map((s) => s.trim()).filter(Boolean) };
 }
+const avoidList = (values, extra) => (values['allow-destructive'] ? [] : safety.DEFAULT_AVOID).concat(extra);
 
-async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    users: { type: 'string', default: '3' }, actions: { type: 'string', default: '40' },
-    seed: { type: 'string', default: '1' }, out: { type: 'string', default: 'report' },
-    headed: { type: 'boolean', default: false },
-  } });
-  const url = positionals[0];
-  const opts = { users: +values.users, actions: +values.actions, seed: +values.seed, out: values.out };
-  if (!url || !(opts.users > 0) || !(opts.actions > 0) || !Number.isFinite(opts.seed)) throw new Error(USAGE);
-  if (!isLocal(url)) throw new Error('Only localhost URLs are allowed. Test your own app on your own machine.');
-
-  const { chromium } = require('playwright');
-  fs.mkdirSync(opts.out, { recursive: true });
-  const browser = await chromium.launch({ headless: !values.headed });
-  const findings = [];
-  const videos = [];
+async function assertRunning(url) {
+  if (!safety.isLocal(url)) return; // the ownership check already reached it
   try {
-    for (let id = 1; id <= opts.users; id++) {
-      console.log(`User ${id} is causing trouble...`);
-      videos.push(await runUser(browser, url, id, opts, findings));
+    await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10000) });
+  } catch {
+    throw new Friendly(`Nothing is answering at ${url}. Start your app, leave that window open, then try again.`);
+  }
+}
+
+function savedLogin(url) {
+  const all = safety.readState('login.json', {});
+  const state = all[new URL(url).origin];
+  if (!state) throw new Friendly(`No saved login for this site. Run: break-my-app login ${url}`);
+  return state;
+}
+
+async function verify(url) {
+  const p = new URL(url);
+  if (safety.isLocal(url)) return console.log('Local addresses do not need verifying.');
+  if (p.protocol !== 'https:') throw new Friendly('Online sites must use https.');
+  const code = safety.proofCode(p.origin);
+  console.log(`To prove you own ${p.origin}:\n\n  1. Make a file containing only this line:\n     ${code}\n  2. Upload it so it opens at ${p.origin}${safety.PROOF_PATH}\n  3. Run: break-my-app ${p.origin}\n\nUse a staging copy, not your live site with real customers.`);
+}
+
+async function login(url, values) {
+  await safety.assertAllowed(url);
+  await assertRunning(url);
+  const browser = await launch(true);
+  try {
+    const { openSession } = require('../lib/browser');
+    const { context, page } = await openSession(browser, { url, also: extras(values, url).also }, null);
+    await page.goto(url);
+    const ask = readline.createInterface({ input: process.stdin, output: process.stdout });
+    console.log('Sign in using the browser window. Use a test account.');
+    console.log('(Sign-in pages on other domains, such as Google, are blocked.)');
+    await ask.question('Press Enter here when you are signed in... ');
+    ask.close();
+    const all = safety.readState('login.json', {});
+    all[new URL(url).origin] = await context.storageState();
+    safety.writeState('login.json', all);
+    console.log(`Saved in ${safety.STATE_DIR}. Keep that folder private. Now add --login to your run.`);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function run(url, values) {
+  const keys = values.users ? values.users.split(',').map((s) => s.trim()) : Object.keys(PERSONAS);
+  const bad = keys.find((k) => !Object.hasOwn(PERSONAS, k));
+  if (bad !== undefined) throw new Friendly(`Unknown personality "${bad}". Choose from: ${Object.keys(PERSONAS).join(', ')}`);
+  const actions = Number(values.actions);
+  const seed = Number(values.seed);
+  if (!Number.isInteger(actions) || actions < 1) throw new Friendly('--actions must be a whole number above 0.');
+  if (!Number.isInteger(seed)) throw new Friendly('--seed must be a whole number.');
+  await safety.assertAllowed(url);
+  await assertRunning(url);
+  const { also, extra } = extras(values, url);
+  const opts = {
+    also, extra,
+    url, actions, seed, phone: values.phone, slow: values.slow, video: !values['no-video'],
+    avoid: avoidList(values, extra),
+    storageState: values.login ? savedLogin(url) : null,
+  };
+  if (!safety.isLocal(url)) console.log('Testing an online site: going slowly. Use a staging copy.');
+
+  const { runUser } = require('../lib/run');
+  const report = require('../lib/report');
+  const out = values.out;
+  fs.mkdirSync(out, { recursive: true });
+  const browser = await launch(values.headed);
+  const users = [];
+  try {
+    for (const [i, key] of keys.entries()) {
+      console.log(`${PERSONAS[key].name} is ${PERSONAS[key].doing}...`);
+      users.push(await runUser(browser, key, i + 1, opts, out));
     }
   } finally {
     await browser.close();
   }
+  const sum = report.summarise(users);
+  report.write(out, opts, users, sum);
+  console.log('');
+  for (const p of sum.problems) console.log(`  ${p.id}. ${p.type} (${p.count}x): ${p.detail}`);
+  console.log(`\nSurvival score: ${sum.score === null ? 'n/a' : sum.score + '%'}  (${sum.survived} of ${sum.actions} moves caused no trouble)`);
+  console.log(`${sum.problems.length} problem(s). Report: ${path.join(out, 'index.html')}`);
+  process.exitCode = sum.problems.length ? 1 : 0;
+}
 
-  const map = new Map();
-  for (const f of findings) {
-    const key = f.type + f.detail;
-    if (map.has(key)) map.get(key).count++;
-    else map.set(key, { ...f, count: 1 });
+async function replay(id, values) {
+  const file = path.join(values.out, 'results.json');
+  let results;
+  try { results = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Friendly(`No report at ${file}. Run a test first.`); }
+  const problem = results.problems.find((p) => p.id === Number(id));
+  if (!problem) throw new Friendly(`No problem number ${id}. The report has ${results.problems.length}.`);
+  const { url } = results;
+  await safety.assertAllowed(url); // a results file is not proof of ownership
+  await assertRunning(url);
+  const b = require('../lib/browser');
+  const browser = await launch(values.headed);
+  let again = false;
+  try {
+    // The file may add things to avoid, never take them away.
+    const mine = extras(values, url);
+    const also = mine.also.length ? mine.also : (safety.isLocal(url) ? (results.also || []).filter(safety.isLocal) : []);
+    const avoid = avoidList(values, mine.extra.concat(results.avoid || []));
+    const opts = { url, also, phone: results.phone, slow: results.slow, storageState: results.login ? savedLogin(url) : null };
+    const { page, blocked } = await b.openSession(browser, opts, null);
+    b.watch(page, url, (type, detail) => { if (type === problem.type && detail.slice(0, 300) === problem.detail) again = true; }, blocked, also);
+    await page.goto(url);
+    for (const [i, move] of problem.moves.entries()) {
+      console.log(`  ${i + 1}. ${b.sentence(move)}`);
+      await b.perform(page, move, url, avoid).catch(() => console.log('     (skipped: the page has changed, or that control is protected)'));
+      await page.waitForTimeout(safety.isLocal(url) ? 120 : 1000);
+    }
+    await page.waitForTimeout(1500);
+  } finally {
+    await browser.close();
   }
-  const groups = [...map.values()];
-  writeReport(opts, url, groups, videos);
-  for (const g of groups) console.log(`  x ${g.type} (${g.count}x): ${g.detail}`);
-  console.log(`${groups.length} distinct problem(s). Report: ${path.join(opts.out, 'index.html')}`);
-  process.exitCode = groups.length ? 1 : 0;
+  console.log(again ? `\nStill broken: ${problem.type}` : '\nIt did not happen this time. It may be fixed, or depend on timing.');
+  process.exitCode = again ? 1 : 0;
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: {
+    users: { type: 'string' }, actions: { type: 'string', default: '40' }, seed: { type: 'string', default: '1' },
+    avoid: { type: 'string' }, also: { type: 'string' }, out: { type: 'string', default: 'report' },
+    'allow-destructive': { type: 'boolean', default: false }, login: { type: 'boolean', default: false },
+    phone: { type: 'boolean', default: false }, slow: { type: 'boolean', default: false },
+    'no-video': { type: 'boolean', default: false }, headed: { type: 'boolean', default: false },
+    help: { type: 'boolean', short: 'h', default: false },
+  } });
+  const [first, second] = positionals;
+  if (values.help || !first) return console.log(USAGE);
+  if (first === 'replay') return replay(second, values);
+  if (first === 'verify' || first === 'login') {
+    if (!URL.canParse(second)) throw new Friendly(`Give an address: break-my-app ${first} <url>`);
+    return first === 'verify' ? verify(second) : login(second, values);
+  }
+  return run(first, values);
 }
 
 main().catch((e) => { console.error(e.message); process.exitCode = 2; });
