@@ -213,4 +213,4 @@ async function main() {
   return run(first, values);
 }
 
-main().catch((e) => { console.error(e.message); process.exitCode = 2; });
+main().catch((e) => { console.error(process.env.BMA_DEBUG ? e.stack : e.message); process.exitCode = 2; });
