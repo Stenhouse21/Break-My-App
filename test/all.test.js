@@ -67,6 +67,8 @@ test('finds the planted bugs, spares the delete button, and replays', { timeout:
   assert.ok(fs.readdirSync(path.join(cwd, 'report')).some((f) => f.startsWith('bug-')));
   const results = JSON.parse(fs.readFileSync(path.join(cwd, 'report', 'results.json')));
   const crash = results.problems.find((p) => p.type === 'JavaScript crash');
+  const second = await cli([url, '--no-video', '--fail-on', 'high', '--ignore', 'pay', '--ignore', 'invoice'], cwd);
+  assert.match(second.text, /Since last run/);
   const again = await cli(['replay', String(crash.id)], cwd);
   assert.match(again.text, /Still broken/);
 });

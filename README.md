@@ -49,6 +49,9 @@ Put a `break-my-app.json` in your folder to avoid retyping options:
 
 Problems are ranked High, Medium or Low, with a screenshot each. `report/issues.md` is ready to paste into GitHub.
 
+## Checking your fixes
+Run it again after a fix: it says how many problems are new and how many were not seen this time. In automated pipelines, `--fail-on high` fails only on serious problems.
+
 ## What it catches
 JavaScript crashes, console errors, server errors (500+), broken links and missing files (404), and the same POST sent twice within a second.
 

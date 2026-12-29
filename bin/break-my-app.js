@@ -17,6 +17,7 @@ const USAGE = `Break My App 2
   --users toddler,poet   which personalities (${Object.keys(PERSONAS).join(', ')})
   --actions 40           moves per user
   --seed 1               same seed, same choices
+  --fail-on high         only return an error code for serious problems
   --ignore "favicon"     hide problems containing this text
   --avoid "Buy,Send"     extra buttons and links to leave alone
   --also URL             another local address to allow, such as your API
@@ -123,6 +124,8 @@ async function run(url, values) {
   const seed = Number(values.seed);
   if (!Number.isInteger(actions) || actions < 1) throw new Friendly('--actions must be a whole number above 0.');
   if (!Number.isInteger(seed)) throw new Friendly('--seed must be a whole number.');
+  const failOn = String(values['fail-on'] || 'low').toLowerCase();
+  if (!['low', 'medium', 'high'].includes(failOn)) throw new Friendly('--fail-on must be low, medium or high.');
   await safety.assertAllowed(url);
   await assertRunning(url);
   const { also, extra } = extras(values, url);
@@ -149,13 +152,23 @@ async function run(url, values) {
     await browser.close();
   }
   const sum = report.summarise(users);
+  // Compare with the last run of the same app, before it is overwritten.
+  let before;
+  try { before = JSON.parse(fs.readFileSync(path.join(out, 'results.json'), 'utf8')); } catch { /* first run */ }
   report.write(out, opts, users, sum);
   console.log('');
   for (const p of sum.problems) console.log(`  ${p.id}. ${p.type} [${p.severity}] (${p.count}x): ${p.detail}\n     Try: ${report.TIPS[p.type]}`);
   console.log(`\nSurvival score: ${sum.score === null ? 'n/a' : sum.score + '%'}  (${sum.survived} of ${sum.actions} moves caused no trouble)`);
+  if (before?.url === url && Array.isArray(before.problems)) {
+    const name = (p) => p.type + p.detail;
+    const was = new Set(before.problems.map(name));
+    const now = new Set(sum.problems.map(name));
+    console.log(`Since last run: ${[...now].filter((x) => !was.has(x)).length} new, ${[...was].filter((x) => !now.has(x)).length} not seen this time.`);
+  }
   console.log(`${sum.problems.length} problem(s). Report: ${path.join(out, 'index.html')}`);
   if (values.open) openFile(path.resolve(out, 'index.html'));
-  process.exitCode = sum.problems.length ? 1 : 0;
+  const levels = { low: ['High', 'Medium', 'Low'], medium: ['High', 'Medium'], high: ['High'] }[failOn];
+  process.exitCode = sum.problems.some((p) => levels.includes(p.severity)) ? 1 : 0;
 }
 
 async function replay(id, values) {
@@ -195,7 +208,7 @@ async function replay(id, values) {
 async function main() {
   const { values: typed, positionals } = parseArgs({ allowPositionals: true, options: {
     users: { type: 'string' }, actions: { type: 'string' }, seed: { type: 'string' },
-    avoid: { type: 'string' }, ignore: { type: 'string' }, also: { type: 'string' }, out: { type: 'string' },
+    avoid: { type: 'string' }, ignore: { type: 'string' }, 'fail-on': { type: 'string' }, also: { type: 'string' }, out: { type: 'string' },
     'allow-destructive': { type: 'boolean', default: false }, login: { type: 'boolean', default: false },
     phone: { type: 'boolean' }, slow: { type: 'boolean' },
     'no-video': { type: 'boolean', default: false }, headed: { type: 'boolean', default: false },
