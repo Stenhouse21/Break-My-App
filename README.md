@@ -42,6 +42,13 @@ On Windows PowerShell, type `npm.cmd` and `npx.cmd` instead of `npm` and `npx`.
     --slow                  slow network
     --open  --login  --headed  --no-video  --out folder  --allow-destructive
 
+## Saved settings
+Put a `break-my-app.json` in your folder to avoid retyping options:
+
+    { "actions": 60, "avoid": "Buy,Send", "ignore": "analytics" }
+
+Problems are ranked High, Medium or Low, with a screenshot each. `report/issues.md` is ready to paste into GitHub.
+
 ## What it catches
 JavaScript crashes, console errors, server errors (500+), broken links and missing files (404), and the same POST sent twice within a second.
 

@@ -63,6 +63,8 @@ test('finds the planted bugs, spares the delete button, and replays', { timeout:
   assert.strictEqual(run.code, 1, run.text);
   for (const expected of [/shoes\.png/, /help/, /Rating service/, /reading 'off'/, /500 POST .*\/pay/, /Duplicate submit/]) assert.match(run.text, expected);
   assert.strictEqual(deletes, 0);
+  assert.match(fs.readFileSync(path.join(cwd, 'report', 'issues.md'), 'utf8'), /## \[High\]/);
+  assert.ok(fs.readdirSync(path.join(cwd, 'report')).some((f) => f.startsWith('bug-')));
   const results = JSON.parse(fs.readFileSync(path.join(cwd, 'report', 'results.json')));
   const crash = results.problems.find((p) => p.type === 'JavaScript crash');
   const again = await cli(['replay', String(crash.id)], cwd);

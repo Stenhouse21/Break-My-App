@@ -17,6 +17,7 @@ const USAGE = `Break My App 2
   --users toddler,poet   which personalities (${Object.keys(PERSONAS).join(', ')})
   --actions 40           moves per user
   --seed 1               same seed, same choices
+  --ignore "favicon"     hide problems containing this text
   --avoid "Buy,Send"     extra buttons and links to leave alone
   --also URL             another local address to allow, such as your API
   --allow-destructive    also click Delete, Log out and the like
@@ -46,6 +47,19 @@ function extras(values, url) {
   return { also, extra: (values.avoid || '').split(',').map((s) => s.trim()).filter(Boolean) };
 }
 const avoidList = (values, extra) => (values['allow-destructive'] ? [] : safety.DEFAULT_AVOID).concat(extra);
+
+const list = (s) => (s || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+// Saved options. Safety switches are deliberately not allowed in the file.
+function settings() {
+  let file;
+  try { file = fs.readFileSync('break-my-app.json', 'utf8'); } catch { return {}; }
+  let data;
+  try { data = JSON.parse(file); } catch { throw new Friendly('break-my-app.json is not valid JSON.'); }
+  const ok = ['users', 'actions', 'seed', 'avoid', 'also', 'ignore', 'out', 'phone', 'slow'];
+  return Object.fromEntries(Object.entries(data || {}).filter(([k]) => ok.includes(k))
+    .map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)]));
+}
 
 async function assertRunning(url) {
   if (!safety.isLocal(url)) return; // the ownership check already reached it
@@ -114,7 +128,7 @@ async function run(url, values) {
   const { also, extra } = extras(values, url);
   const opts = {
     also, extra,
-    url, actions, seed, phone: values.phone, slow: values.slow, video: !values['no-video'],
+    url, actions, seed, ignore: list(values.ignore), phone: values.phone, slow: values.slow, video: !values['no-video'],
     avoid: avoidList(values, extra),
     storageState: values.login ? savedLogin(url) : null,
   };
@@ -137,7 +151,7 @@ async function run(url, values) {
   const sum = report.summarise(users);
   report.write(out, opts, users, sum);
   console.log('');
-  for (const p of sum.problems) console.log(`  ${p.id}. ${p.type} (${p.count}x): ${p.detail}\n     Try: ${report.TIPS[p.type]}`);
+  for (const p of sum.problems) console.log(`  ${p.id}. ${p.type} [${p.severity}] (${p.count}x): ${p.detail}\n     Try: ${report.TIPS[p.type]}`);
   console.log(`\nSurvival score: ${sum.score === null ? 'n/a' : sum.score + '%'}  (${sum.survived} of ${sum.actions} moves caused no trouble)`);
   console.log(`${sum.problems.length} problem(s). Report: ${path.join(out, 'index.html')}`);
   if (values.open) openFile(path.resolve(out, 'index.html'));
@@ -179,14 +193,16 @@ async function replay(id, values) {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    users: { type: 'string' }, actions: { type: 'string', default: '40' }, seed: { type: 'string', default: '1' },
-    avoid: { type: 'string' }, also: { type: 'string' }, out: { type: 'string', default: 'report' },
+  const { values: typed, positionals } = parseArgs({ allowPositionals: true, options: {
+    users: { type: 'string' }, actions: { type: 'string' }, seed: { type: 'string' },
+    avoid: { type: 'string' }, ignore: { type: 'string' }, also: { type: 'string' }, out: { type: 'string' },
     'allow-destructive': { type: 'boolean', default: false }, login: { type: 'boolean', default: false },
-    phone: { type: 'boolean', default: false }, slow: { type: 'boolean', default: false },
+    phone: { type: 'boolean' }, slow: { type: 'boolean' },
     'no-video': { type: 'boolean', default: false }, headed: { type: 'boolean', default: false },
     open: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false },
   } });
+  // What you type wins over the settings file.
+  const values = { actions: '40', seed: '1', out: 'report', phone: false, slow: false, ...settings(), ...typed };
   const [first, second] = positionals;
   if (values.help || !first) return console.log(USAGE);
   if (first === 'replay') return replay(second, values);
